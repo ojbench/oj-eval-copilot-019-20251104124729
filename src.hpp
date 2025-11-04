@@ -67,6 +67,9 @@ void Calculate(std::vector<Matrix *> keys, std::vector<Matrix *> values,
     gpu_sim.MatMul(current_query, K_all, qk);
     gpu_sim.ReleaseMatrix(K_all);
     
+    // Move Q back to HBM to free SRAM
+    gpu_sim.MoveMatrixToGpuHbm(current_query);
+    
     // Apply Softmax row-wise on QK^T
     Matrix* softmax_result = nullptr;
     for (size_t row = 0; row < current_query->GetRowNum(); ++row) {
