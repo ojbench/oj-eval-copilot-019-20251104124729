@@ -27,15 +27,15 @@ void Calculate(std::vector<Matrix *> keys, std::vector<Matrix *> values,
     gpu_sim.MoveMatrixToSharedMem(current_query);
     
     // Concatenate all keys[0..i] into K_all with shape [i+1, d]
+    // Do concatenation in HBM first (faster than in SRAM for large matrices)
     Matrix* K_all = nullptr;
     for (size_t j = 0; j <= i; ++j) {
-      gpu_sim.MoveMatrixToSharedMem(keys[j]);
       if (j == 0) {
         K_all = matrix_memory_allocator.Allocate("K_all");
-        gpu_sim.Copy(keys[j], K_all, kInSharedMemory);
+        gpu_sim.Copy(keys[j], K_all, kInGpuHbm);
       } else {
         Matrix* temp = matrix_memory_allocator.Allocate("temp_K");
-        gpu_sim.Concat(K_all, keys[j], temp, 0, kInSharedMemory);
+        gpu_sim.Concat(K_all, keys[j], temp, 0, kInGpuHbm);
         gpu_sim.ReleaseMatrix(K_all);
         K_all = temp;
       }
@@ -44,17 +44,20 @@ void Calculate(std::vector<Matrix *> keys, std::vector<Matrix *> values,
     // Concatenate all values[0..i] into V_all with shape [i+1, d]
     Matrix* V_all = nullptr;
     for (size_t j = 0; j <= i; ++j) {
-      gpu_sim.MoveMatrixToSharedMem(values[j]);
       if (j == 0) {
         V_all = matrix_memory_allocator.Allocate("V_all");
-        gpu_sim.Copy(values[j], V_all, kInSharedMemory);
+        gpu_sim.Copy(values[j], V_all, kInGpuHbm);
       } else {
         Matrix* temp = matrix_memory_allocator.Allocate("temp_V");
-        gpu_sim.Concat(V_all, values[j], temp, 0, kInSharedMemory);
+        gpu_sim.Concat(V_all, values[j], temp, 0, kInGpuHbm);
         gpu_sim.ReleaseMatrix(V_all);
         V_all = temp;
       }
     }
+    
+    // Move concatenated K and V to SRAM
+    gpu_sim.MoveMatrixToSharedMem(K_all);
+    gpu_sim.MoveMatrixToSharedMem(V_all);
     
     // Transpose K_all to get K_all^T with shape [d, i+1]
     gpu_sim.Transpose(K_all, kInSharedMemory);
